@@ -4,6 +4,15 @@ from pypdf import PdfReader
 
 RAW_PDF_DIR = Path("data/raw_pdfs")
 
+SELECTED_FILES = [
+    "hiv_service_delivery.pdf",
+    "advance_HIV_desiase.pdf",
+    "bloodstream_infections.pdf",
+    "cervical pre-cancer lesions.pdf",
+    "recommendations for contraceptive.pdf",
+    "criteria for contraceptive.pdf",
+]
+
 
 def extract_text_from_pdf(pdf_path):
     """Extract all text from a single PDF, page by page."""
@@ -22,10 +31,11 @@ def extract_text_from_pdf(pdf_path):
 
 
 def load_all_documents():
-    """Load and extract text from every PDF in data/raw_pdfs."""
+    """Load and extract text from the selected PDFs in data/raw_pdfs."""
     documents = []
 
-    for pdf_file in RAW_PDF_DIR.glob("*.pdf"):
+    for filename in SELECTED_FILES:
+        pdf_file = RAW_PDF_DIR / filename
         print(f"Processing: {pdf_file.name}")
         pages = extract_text_from_pdf(pdf_file)
 
@@ -45,7 +55,6 @@ if __name__ == "__main__":
     total_pages = sum(len(d["pages"]) for d in docs)
     print(f"Total pages extracted: {total_pages}")
 
-    # Peek at first document's first page
     if docs:
         print(f"\nSample from '{docs[0]['source']}':")
         print(docs[0]["pages"][0]["text"][:300])
