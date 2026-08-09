@@ -1,3 +1,4 @@
+import fitz  # PyMuPDF
 import os
 from pathlib import Path
 from pypdf import PdfReader
@@ -14,18 +15,36 @@ SELECTED_FILES = [
 ]
 
 
+
+
 def extract_text_from_pdf(pdf_path):
-    """Extract all text from a single PDF, page by page."""
-    reader = PdfReader(pdf_path)
+    """Extract all text from a single PDF, page by page. Tries pypdf first, falls back to PyMuPDF for problematic files."""
     pages_text = []
 
-    for page_num, page in enumerate(reader.pages):
-        text = page.extract_text()
-        if text and text.strip():
-            pages_text.append({
-                "page_number": page_num + 1,
-                "text": text
-            })
+    try:
+        reader = PdfReader(pdf_path)
+        for page_num, page in enumerate(reader.pages):
+            text = page.extract_text()
+            if text and text.strip():
+                pages_text.append({
+                    "page_number": page_num + 1,
+                    "text": text
+                })
+    except Exception:
+        pages_text = []
+
+    # Fallback if pypdf extracted nothing (corrupted/unusual PDF structure)
+    if not pages_text:
+        print(f"  pypdf failed or extracted 0 pages, trying PyMuPDF fallback...")
+        doc = fitz.open(pdf_path)
+        for page_num, page in enumerate(doc):
+            text = page.get_text()
+            if text and text.strip():
+                pages_text.append({
+                    "page_number": page_num + 1,
+                    "text": text
+                })
+        doc.close()
 
     return pages_text
 
