@@ -1,0 +1,7 @@
+pypdf
+langchain-text-splitters
+voyageai
+chromadb
+ollama
+streamlit
+python-dotenv
