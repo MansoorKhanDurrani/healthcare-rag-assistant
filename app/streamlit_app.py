@@ -21,13 +21,14 @@ if st.button("Get Answer", type="primary") and query:
     st.subheader("Answer")
     st.write(result["answer"])
 
-    st.subheader("Sources")
-    seen = set()
-    for s in result["sources"]:
-        key = (s["source"], s["page"])
-        if key not in seen:
-            seen.add(key)
-            st.markdown(f"- **{s['source']}**, page {s['page']}")
+    if result["grounded"]:
+        st.subheader("Sources")
+        seen = set()
+        for s in result["sources"]:
+            key = (s["source"], s["page"])
+            if key not in seen:
+                seen.add(key)
+                st.markdown(f"- **{s['source']}**, page {s['page']}")
 
 st.divider()
 st.caption("⚠️ This tool provides information from WHO guidelines for reference purposes only. It is not a substitute for professional medical advice, diagnosis, or treatment.")
