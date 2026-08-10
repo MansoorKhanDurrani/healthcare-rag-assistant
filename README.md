@@ -1,16 +1,14 @@
 # Healthcare RAG Assistant
 
-A production-quality Retrieval-Augmented Generation (RAG) system for querying WHO health guidelines. Ask a question in natural language, and get an answer grounded strictly in official WHO documentation, with citations back to the source.
-
-**Status:** In development (deadline: Wednesday, 12 August 2026)
+A production-quality Retrieval-Augmented Generation (RAG) system for querying WHO health guidelines. Ask a question in natural language, get an answer grounded strictly in official WHO documentation, with citations back to the exact source and page — and an honest "I don't know" when the documents don't cover it.
 
 ## Problem Statement
 
-WHO publishes hundreds of detailed clinical guideline documents, but finding a specific recommendation inside a 100+ page PDF is slow and error-prone. This assistant lets a user ask a question in plain language and get a direct, cited answer pulled from the actual guideline text - not a generic or hallucinated response.
+WHO publishes hundreds of detailed clinical guideline documents, but finding a specific recommendation inside a 100+ page PDF is slow and error-prone. This assistant lets a user ask a question in plain language and get a direct, cited answer pulled from the actual guideline text — not a generic or hallucinated response.
 
 ## Scope
 
-Focused on two health domains to keep the system high-quality and demo-ready within the project timeline, rather than attempting to ingest WHO's entire guidelines library (hundreds of documents with no fixed boundary):
+Focused on two health domains, 6 documents total, to keep the system high-quality and fully testable within the project timeline rather than attempting shallow coverage of WHO's entire, unbounded guidelines library:
 
 **Infectious Disease:**
 - Consolidated HIV guidelines: service delivery
@@ -22,54 +20,65 @@ Focused on two health domains to keep the system high-quality and demo-ready wit
 - Selected practice recommendations for contraceptive use
 - Medical eligibility criteria for contraceptive use
 
+## Architecture
+
+```mermaid
+flowchart TD
+    A[WHO Guideline PDFs] -->|pypdf / PyMuPDF| B[Text Extraction<br/>page-tracked]
+    B -->|RecursiveCharacterTextSplitter| C[Chunking<br/>1100 chars, 150 overlap]
+    C -->|Voyage AI embed - document| D[Embeddings]
+    D --> E[(ChromaDB<br/>persistent vector store)]
+
+    F[User Question] -->|Voyage AI embed - query| G[Query Embedding]
+    G -->|similarity search| E
+    E -->|top-5 relevant chunks + metadata| H[Retrieved Context]
+    H --> I[Ollama - Llama 3.2 3B<br/>system prompt enforces:<br/>grounding, citations, refusal]
+    I --> J[Answer + Citations]
+    J --> K[Streamlit UI]
+```
+
 ## Architecture Decisions
 
 | Component | Choice | Reasoning |
 |---|---|---|
-| **LLM** | Ollama (local, e.g. Llama 3.1/3.2) | Zero cost, runs fully locally - no API key or payment required, keeps health-related query data on-device |
-| **Embedding model** | Voyage AI (voyage-3) | Purpose-built for retrieval/RAG use cases, strong free tier (200M tokens) |
-| **Vector database** | ChromaDB | Local, persistent, simple to set up, built-in metadata support (used here for source document + page number, which powers citations) |
-| **Chunk size** | 1,100 characters, 150 overlap | Balances keeping clinical recommendations intact (they're often multi-sentence) against retrieval precision; overlap prevents losing context at chunk boundaries |
+| **LLM** | Ollama (local, Llama 3.2 3B) | Zero cost, no API key/payment required, keeps health-query data on-device; narrow task (cite from context) doesn't need frontier-model reasoning |
+| **Embedding model** | Voyage AI (voyage-3) | Purpose-built for retrieval; distinguishes query vs. document embeddings for better match quality; free tier easily covers this project's usage |
+| **Vector database** | ChromaDB | Local, persistent, built-in metadata support (powers citations); right-sized for ~2,300 chunks vs. Pinecone/FAISS which are overkill or missing metadata support |
+| **Chunk size** | 1,100 characters, 150 overlap | Keeps multi-sentence clinical recommendations intact; overlap prevents context loss at boundaries; tuned empirically after starting at 700 |
 | **UI** | Streamlit | Fast to build, Python-native, sufficient for demoing the assistant |
 
-## Progress So Far
+Full reasoning, alternatives considered, and trade-offs for each decision are in [`docs/report.md`](docs/report.md).
 
-- [x] Repository set up with `dev`-branch workflow (feature branches → `dev` → `main`)
-- [x] Selected and downloaded 6 WHO guideline PDFs across 2 health domains
-- [x] Document ingestion pipeline - extracts text page-by-page from each PDF, preserving page numbers for citation (`src/ingest.py`)
-- [x] Chunking pipeline using `RecursiveCharacterTextSplitter` (`src/chunk_and_embed.py`)
-- [x] Embedding generation via Voyage AI, rate-limit-aware batching to work within the free tier
-- [x] Vector storage in a persistent ChromaDB collection (2,146 chunks stored, with source + page metadata) (`src/store_embeddings.py`)
+## Key Findings
 
-## Currently Working On
+- **Grounding and refusal both verified by testing** — the assistant correctly answers in-scope questions with citations, and explicitly declines out-of-scope questions (tested with "What is the capital of France?") instead of hallucinating.
+- **A data quality bug was caught through retrieval testing, not assumed away** — one source PDF initially contained the wrong document's content due to a mismatched download; this was only discovered because a targeted retrieval test returned zero relevant results from that file.
+- **Tables extract poorly with plain-text PDF parsing** — a recommendations table lost its structure during extraction; flagged as a known limitation and future improvement.
 
-Retrieval + generation pipeline - given a user question, retrieve the most relevant chunks from ChromaDB and generate a grounded answer using a local LLM (Ollama), with source citations.
-
-## Up Next
-
-- Retrieval + grounded generation (Ollama)
-- Citation formatting in responses
-- Streamlit UI
-- Final report (introduction, design justifications, architecture diagram, findings, conclusion)
+Full findings and results in [`docs/report.md`](docs/report.md).
 
 ## Tech Stack
 
 - **LLM:** Ollama (local)
 - **Embeddings:** Voyage AI
 - **Vector DB:** ChromaDB
-- **Document processing:** pypdf, LangChain text splitters
+- **Document processing:** pypdf, PyMuPDF (fallback), pikepdf (repair), LangChain text splitters
 - **UI:** Streamlit
-- **Version control:** Git, GitHub (feature-branch workflow)
+- **Version control:** Git, GitHub (feature-branch workflow: feature branches → `dev` → `main`)
 
 ## Project Structure
 
-- `data/raw_pdfs/` - source WHO guideline PDFs (gitignored)
-- `src/ingest.py` - PDF text extraction
-- `src/chunk_and_embed.py` - chunking + embedding generation
-- `src/store_embeddings.py` - ChromaDB storage
-- `chroma_db/` - persistent vector store (gitignored)
-- `app/` - Streamlit UI (in progress)
-- `docs/` - final report and architecture diagram
+- `data/raw_pdfs/` — source WHO guideline PDFs (gitignored)
+- `src/ingest.py` — PDF text extraction (with PyMuPDF fallback)
+- `src/repair_pdf.py` — PDF structural repair utility (pikepdf)
+- `src/chunk_and_embed.py` — chunking + rate-limit-aware embedding generation
+- `src/store_embeddings.py` — ChromaDB vector storage
+- `src/reingest_single.py` — utility to re-process a single document without rebuilding the full corpus
+- `src/retrieve.py` — query embedding + similarity search
+- `src/generate.py` — grounded generation with citation and refusal logic
+- `chroma_db/` — persistent vector store (gitignored)
+- `app/streamlit_app.py` — Streamlit UI
+- `docs/report.md` — full project report (design decisions, architecture, findings, conclusion)
 
 ## How to Run
 
@@ -89,25 +98,31 @@ VOYAGE_API_KEY=your_voyage_key_here
 
 **3. Install and run Ollama locally**
 
-Download from [ollama.com](https://ollama.com), then:
-
 ollama pull llama3.2:3b
 
+(Download Ollama itself from [ollama.com](https://ollama.com) if not already installed.)
 
 **4. Add source documents**
 
-Place the WHO guideline PDFs into `data/raw_pdfs/` (see Scope section above for the exact files).
+Place the 6 WHO guideline PDFs into `data/raw_pdfs/` (see Scope section above for the exact documents).
 
 **5. Build the vector store**
 
 python src/store_embeddings.py
 
+(Takes roughly 75-90 minutes due to free-tier API rate limits — a one-time step; embeddings persist afterward.)
 
 **6. Run the app**
 
-*(Instructions to be added once the Streamlit UI is complete)*
+streamlit run app/streamlit_app.py
+
+
+## Report
+
+See [`docs/report.md`](docs/report.md) for the full write-up: introduction, detailed design decision reasoning (with alternatives considered and trade-offs), architecture diagram, findings, and conclusion.
 
 ## Author
 
 **Mansoor Khan**
+
 BS Software Engineering Student
